@@ -1031,7 +1031,6 @@ if [ -d "$IPAD_WLAN_DEXT" ]; then
         -o "$TRANSPLANTED_DIR/com.apple.DriverKit-AppleBCMWLAN"
     install -m 755 "$TRANSPLANTED_DIR/com.apple.DriverKit-AppleBCMWLAN" "$MAC_WLAN_DEXT/com.apple.DriverKit-AppleBCMWLAN"
 fi
-
 # Patch XprotectService to keep New Gatekeeper enabled while SIP is disabled (0xfef),
 # avoiding legacy XPDylibEvaluation rejecting official Apple Xcode.app.
 MAC_XPROTECT_SVC="$TARGET/System/Library/PrivateFrameworks/XprotectFramework.framework/Versions/A/XPCServices/XprotectService.xpc/Contents/MacOS/XprotectService"
@@ -1040,7 +1039,7 @@ if [ -f "$MAC_XPROTECT_SVC" ]; then
         -o "$TRANSPLANTED_DIR/XprotectService"
     install -m 755 "$TRANSPLANTED_DIR/XprotectService" "$MAC_XPROTECT_SVC"
 fi
-for rev in C-4378__s-B0 C-4378__s-B1; do
+for rev in C-4378__s-B0 C-4378__s-B1 C-4377__s-B1 C-4377__s-B2 C-4377__s-B3; do
     if [ -d "$IPAD_WLAN_DEXT/Firmware/$rev" ]; then
         rsync -aH "$IPAD_WLAN_DEXT/Firmware/$rev/" "$TARGET/usr/share/firmware/wifi/$rev/"
     fi
@@ -1050,9 +1049,62 @@ for pc in "$IPAD_WLAN_DEXT/PlatformConfig/iOS/"*-PlatformConfig.plist; do
     cp "$pc" "$TARGET/usr/share/firmware/wifi/"
 done
 if [ -d "$IPAD_MNT/usr/share/firmware/bluetooth" ]; then
-    for bt in "$IPAD_MNT/usr/share/firmware/bluetooth"/BCM4378B1_*; do
+    for bt in "$IPAD_MNT/usr/share/firmware/bluetooth"/BCM4378B1_* "$IPAD_MNT/usr/share/firmware/bluetooth"/BCM4377B2_*; do
         [ -f "$bt" ] || continue
         cp "$bt" "$TARGET/usr/share/firmware/bluetooth/"
+    done
+fi
+# Optional A12X (2018 iPad Pro, J317-J321) legacy iPadOS 26.7.5 (23H250) firmware overlay:
+# The A12Z 24C101 IPSW omits BCM4377 (monstroa/b, pinocchioa/b) Wi-Fi, BCM4377B2 Bluetooth,
+# and J317-J321 camera/audio tunings. Point LEGACY_IPAD_MNT at a mounted 23H250 rootfs (or
+# extracted tree) to stage them automatically alongside the 24C101 DriverKit dext.
+if [ -n "${LEGACY_IPAD_MNT:-}" ] && [ -d "$LEGACY_IPAD_MNT" ]; then
+    echo "  [*] Staging A12X (BCM4377 / J317-J321) firmware & media configs from LEGACY_IPAD_MNT..."
+    _LEG_WIFI_ROOT="$LEGACY_IPAD_MNT/usr/share/firmware/wifi"
+    [ -d "$LEGACY_IPAD_MNT/System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/Firmware" ] && \
+        _LEG_WIFI_DEXT="$LEGACY_IPAD_MNT/System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext" || _LEG_WIFI_DEXT=""
+    for rev in C-4377__s-B1 C-4377__s-B2 C-4377__s-B3; do
+        _src=""
+        [ -n "$_LEG_WIFI_DEXT" ] && [ -d "$_LEG_WIFI_DEXT/Firmware/$rev" ] && _src="$_LEG_WIFI_DEXT/Firmware/$rev"
+        [ -z "$_src" ] && [ -d "$_LEG_WIFI_ROOT/$rev" ] && _src="$_LEG_WIFI_ROOT/$rev"
+        if [ -n "$_src" ]; then
+            mkdir -p "$MAC_WLAN_DEXT/Firmware/$rev" "$TARGET/usr/share/firmware/wifi/$rev"
+            rsync -aH "$_src/" "$MAC_WLAN_DEXT/Firmware/$rev/"
+            rsync -aH "$_src/" "$TARGET/usr/share/firmware/wifi/$rev/"
+        fi
+    done
+    # BCM4377 revision-id=3 on J317 can probe C-4377__s-B3; mirror B2 when B3 is absent
+    if [ -d "$MAC_WLAN_DEXT/Firmware/C-4377__s-B2" ] && [ ! -d "$MAC_WLAN_DEXT/Firmware/C-4377__s-B3" ]; then
+        rsync -aH "$MAC_WLAN_DEXT/Firmware/C-4377__s-B2/" "$MAC_WLAN_DEXT/Firmware/C-4377__s-B3/"
+        rsync -aH "$MAC_WLAN_DEXT/Firmware/C-4377__s-B2/" "$TARGET/usr/share/firmware/wifi/C-4377__s-B3/"
+    fi
+    for pc in \
+        "${_LEG_WIFI_DEXT:+$_LEG_WIFI_DEXT/PlatformConfig/iOS/}"*-PlatformConfig.plist \
+        "$_LEG_WIFI_ROOT/"*-PlatformConfig.plist; do
+        [ -f "$pc" ] || continue
+        mkdir -p "$MAC_WLAN_DEXT/PlatformConfig/iOS"
+        cp "$pc" "$MAC_WLAN_DEXT/PlatformConfig/iOS/"
+        cp "$pc" "$TARGET/usr/share/firmware/wifi/"
+    done
+    if [ -d "$LEGACY_IPAD_MNT/usr/share/firmware/bluetooth" ]; then
+        for bt in "$LEGACY_IPAD_MNT/usr/share/firmware/bluetooth"/BCM4377B2_*; do
+            [ -f "$bt" ] || continue
+            cp "$bt" "$TARGET/usr/share/firmware/bluetooth/"
+        done
+    fi
+    _CM_RES="$TARGET/System/Library/PrivateFrameworks/CMCapture.framework/Versions/A/Resources"
+    for bd in J317 J318 J320 J321; do
+        if [ -d "$LEGACY_IPAD_MNT/System/Library/PrivateFrameworks/CMCapture.framework/$bd" ]; then
+            mkdir -p "$_CM_RES/$bd"
+            cp -p "$LEGACY_IPAD_MNT/System/Library/PrivateFrameworks/CMCapture.framework/$bd/"*.plist "$_CM_RES/$bd/" 2>/dev/null || true
+            [ -f "$_CM_RES/J417/CMIOCaptureSession.plist" ] && cp -p "$_CM_RES/J417/CMIOCaptureSession.plist" "$_CM_RES/$bd/"
+            ln -sfn "$bd" "$_CM_RES/${bd}AP"
+        fi
+        _bd_lo="$(printf '%s' "$bd" | tr '[:upper:]' '[:lower:]')"
+        if [ -f "$LEGACY_IPAD_MNT/System/Library/Isp/afpp/$_bd_lo/ispane.afpp" ]; then
+            mkdir -p "$TARGET/System/Library/Isp/afpp/$_bd_lo"
+            cp -p "$LEGACY_IPAD_MNT/System/Library/Isp/afpp/$_bd_lo/ispane.afpp" "$TARGET/System/Library/Isp/afpp/$_bd_lo/"
+        fi
     done
 fi
 # Stage retagged iPadOS BlueTool (carries MulanA/MulanB BCM4378B1 PCIe firmware scripts)
@@ -1555,6 +1607,16 @@ if [ "$CRYPTEX_MODE" != "native" ]; then
     /usr/libexec/PlistBuddy -c "Add :com.apple.security.cryptexd bool true" "$TARGET/private/var/db/com.apple.xpc.launchd/disabled.plist" 2>/dev/null || \
         /usr/libexec/PlistBuddy -c "Set :com.apple.security.cryptexd true" "$TARGET/private/var/db/com.apple.xpc.launchd/disabled.plist"
 fi
+
+case "${BOARD:-j417}" in
+j317|j317x|j318|j318x|j320|j320x|j321|j321x)
+    # On 2018 A12X (verified on J317), WindowServer can deadlock synchronously inside
+    # -[TSXDaemonServiceClient getSyncEntityManagerProxy] waiting on com.apple.timesync.expositor
+    # (clocksyncd), leaving the screen permanently black on boot.
+    /usr/libexec/PlistBuddy -c "Add :com.apple.clocksyncd bool true" "$TARGET/private/var/db/com.apple.xpc.launchd/disabled.plist" 2>/dev/null || \
+        /usr/libexec/PlistBuddy -c "Set :com.apple.clocksyncd true" "$TARGET/private/var/db/com.apple.xpc.launchd/disabled.plist"
+    ;;
+esac
 
 if [ "$VOLUME_LAYOUT" != "split" ]; then
     # mds aborts on single-volume layout (no separate System/Data volumes) and ospredictiond

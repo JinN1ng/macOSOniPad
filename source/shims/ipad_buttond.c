@@ -11,6 +11,7 @@
  * active console user's GUI session via `launchctl asuser`.
  */
 #include <CoreFoundation/CoreFoundation.h>
+#include <CoreGraphics/CoreGraphics.h>
 #include <IOKit/IOMessage.h>
 #include <IOKit/IOReturn.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
@@ -137,6 +138,39 @@ static IOHIDEventSystemClientRef g_input_filters[3];
 static int g_display_off_fd = -1;
 static pid_t g_display_off_pid = 0;
 static uint64_t g_last_display_off_ts = 0;
+static bool g_display_sleep_only = false;
+
+/* Detect 2018 A12X boards (J317/J318/J320/J321) where SMC:ace IRQ storm after usbliter8
+ * makes full `pmset sleepnow` deep sleep hang or wake black. Overridable via env var
+ * IPAD_BUTTOND_DISPLAY_SLEEP_ONLY=0|1. */
+static bool detect_display_sleep_only(void) {
+    const char *env = getenv("IPAD_BUTTOND_DISPLAY_SLEEP_ONLY");
+    if (env && env[0]) return env[0] == '1';
+    io_service_t plat = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"));
+    if (!plat) return false;
+    bool is_a12x = false;
+    CFTypeRef compat = IORegistryEntryCreateCFProperty(plat, CFSTR("compatible"), kCFAllocatorDefault, 0);
+    if (compat && CFGetTypeID(compat) == CFDataGetTypeID()) {
+        const char *p = (const char *)CFDataGetBytePtr((CFDataRef)compat);
+        CFIndex len = CFDataGetLength((CFDataRef)compat);
+        for (CFIndex off = 0; off < len; ) {
+            size_t slen = strnlen(p + off, (size_t)(len - off));
+            if (strncmp(p + off, "J317", 4) == 0 || strncmp(p + off, "J318", 4) == 0 ||
+                strncmp(p + off, "J320", 4) == 0 || strncmp(p + off, "J321", 4) == 0 ||
+                strncmp(p + off, "iPad8,1", 7) == 0 || strncmp(p + off, "iPad8,2", 7) == 0 ||
+                strncmp(p + off, "iPad8,3", 7) == 0 || strncmp(p + off, "iPad8,4", 7) == 0 ||
+                strncmp(p + off, "iPad8,5", 7) == 0 || strncmp(p + off, "iPad8,6", 7) == 0 ||
+                strncmp(p + off, "iPad8,7", 7) == 0 || strncmp(p + off, "iPad8,8", 7) == 0) {
+                is_a12x = true;
+                break;
+            }
+            off += (CFIndex)slen + 1;
+        }
+    }
+    if (compat) CFRelease(compat);
+    IOObjectRelease(plat);
+    return is_a12x;
+}
 
 static void configure_button_repeat_delays(CFDictionaryRef match);
 static void cover_check(int64_t delay);
@@ -284,6 +318,12 @@ static void trigger_screenshot(void) {
 }
 
 static void trigger_sleep(void) {
+    if (g_display_sleep_only) {
+        display_off();
+        fprintf(stderr, "ipad_buttond: display-only sleep (A12X safe mode)\n");
+        fflush(stderr);
+        return;
+    }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         char *argv[] = { "/usr/bin/pmset", "sleepnow", NULL };
         pid_t pid = 0;
@@ -380,7 +420,7 @@ static void cover_check(int64_t delay) {
     unsigned mine = ++gen;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay), dispatch_get_main_queue(), ^{
         if (mine != gen || !g_cover_closed) return;
-        if (!g_in_sleep) trigger_sleep();
+        if (!g_in_sleep && !(g_display_sleep_only && CGDisplayIsAsleep(CGMainDisplayID()))) trigger_sleep();
         cover_check(COVER_RETRY_NS);
     });
 }
@@ -595,10 +635,15 @@ static void on_hid_event(void *target, void *refcon, IOHIDServiceClientRef servi
     } else if (usage == USAGE_POWER) {
         bool now_down = (down != 0);
         bool any_vol_down = g_vol_up_down || g_vol_down_down;
-        if (now_down && g_in_sleep) wake_display();
+        bool disp_asleep = g_display_sleep_only && CGDisplayIsAsleep(CGMainDisplayID());
+        if (now_down && (g_in_sleep || disp_asleep)) wake_display();
         if (now_down && !g_power_down) {
             g_power_ts = ts;
             g_power_chord_used = false;
+            if (disp_asleep) {
+                g_last_wake_ts = ts;
+                g_power_chord_used = true;
+            }
             if (g_cover_closed) {   /* whatever the sensor says, this turns the iPad on */
                 cover_event(false);
                 g_power_chord_used = true;
@@ -757,7 +802,9 @@ int main(int argc, char **argv) {
     IOHIDEventSystemClientRegisterEventCallback(client, on_hid_event, NULL, NULL);
     IOHIDEventSystemClientScheduleWithRunLoop(client, CFRunLoopGetCurrent(), kCFRunLoopDefaultMode);
 
-    fprintf(stderr, "ipad_buttond: Monitor active, matched %ld consumer service(s)\n", (long)matched);
+    g_display_sleep_only = detect_display_sleep_only();
+    fprintf(stderr, "ipad_buttond: Monitor active, matched %ld consumer service(s) (sleep_mode=%s)\n",
+            (long)matched, g_display_sleep_only ? "display-only" : "pmset-sleepnow");
     fflush(stderr);
 
     prepare_display_off();

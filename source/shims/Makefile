@@ -72,7 +72,7 @@ $(OUTDIR)/ipad_ramdiskd: ipad_ramdiskd.c ipad_ramdiskd.entitlements | $(OUTDIR)
 	codesign -f -s - --timestamp=none --entitlements ipad_ramdiskd.entitlements $@
 
 $(OUTDIR)/ipad_buttond: ipad_buttond.c ipad_buttond.entitlements | $(OUTDIR)
-	$(CC) $(CFLAGS) -framework CoreFoundation -framework IOKit -o $@ $<
+	$(CC) $(CFLAGS) -framework CoreFoundation -framework CoreGraphics -framework IOKit -o $@ $<
 	codesign -f -s - --timestamp=none --entitlements ipad_buttond.entitlements $@
 
 $(OUTDIR)/ipad_rotated: ipad_rotated.c | $(OUTDIR)
