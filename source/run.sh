@@ -506,7 +506,7 @@ cmd_setup() {
         make -C "$REPO/rotation_control" all || warn "Optional RotationLock.app build failed (continuing without it)."
     fi
     if [ -f "$REPO/flashlight_control/Makefile" ]; then
-        make -C "$REPO/flashlight_control" all
+        make -C "$REPO/flashlight_control" all || warn "Optional Flashlight.app build failed (continuing without it)."
     fi
 
     # 9. Stage macOS rootfs tar(s) if missing (skipped when wizard stages after fetch-ticket)

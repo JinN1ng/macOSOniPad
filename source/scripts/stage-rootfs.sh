@@ -468,10 +468,10 @@ if [ -f "$REPO/out/rotation_control/Rotation Lock.app/Contents/MacOS/RotationLoc
     cp "$REPO/out/rotation_control/Rotation Lock.app/Contents/MacOS/RotationLock" "$TRANSPLANTED_DIR/RotationLock"
     cp "$REPO/out/rotation_control/Rotation Lock.app/Contents/PlugIns/RotationLockControl.appex/Contents/MacOS/RotationLockControl" "$TRANSPLANTED_DIR/RotationLockControl"
 fi
-if [ -d "$REPO/flashlight_control" ]; then
-    make -C "$REPO/flashlight_control" all >/dev/null
+if [ -d "$REPO/flashlight_control" ] && xcrun -f appintentsmetadataprocessor >/dev/null 2>&1; then
+    make -C "$REPO/flashlight_control" all >/dev/null || echo "  [!] Warning: optional flashlight_control build failed (continuing without Flashlight.app)" >&2
 fi
-if [ -d "$REPO/out/flashlight_control/Flashlight.app" ]; then
+if [ -f "$REPO/out/flashlight_control/Flashlight.app/Contents/MacOS/Flashlight" ]; then
     mkdir -p "$TARGET/System/Library/CoreServices"
     rm -rf "$TARGET/System/Library/CoreServices/Flashlight.app"
     ditto "$REPO/out/flashlight_control/Flashlight.app" "$TARGET/System/Library/CoreServices/Flashlight.app"
@@ -2234,8 +2234,6 @@ for check in \
     "$TARGET/usr/local/bin/ipad_buttond" \
     "$TARGET/usr/local/bin/ipad_rotated" \
     "$BTM_LA_DIR/com.macosonipad.cc-seed.plist" \
-    "$TARGET/System/Library/CoreServices/Flashlight.app/Contents/MacOS/Flashlight" \
-    "$TARGET/System/Library/CoreServices/Flashlight.app/Contents/PlugIns/FlashlightControl.appex/Contents/MacOS/FlashlightControl" \
     "$BTM_LA_DIR/com.macosonipad.cc-seed-flashlight.plist" \
     "$TARGET/System/Library/Components/AURotationShading.component/Contents/MacOS/AURotationShading" \
     "$TARGET/System/Library/HIDPlugins/ServiceFilters/TouchRotateServiceFilter.plugin/Contents/MacOS/TouchRotateServiceFilter" \
