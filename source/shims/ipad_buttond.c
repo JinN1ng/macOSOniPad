@@ -155,12 +155,9 @@ static bool detect_display_sleep_only(void) {
         CFIndex len = CFDataGetLength((CFDataRef)compat);
         for (CFIndex off = 0; off < len; ) {
             size_t slen = strnlen(p + off, (size_t)(len - off));
+            /* Board names only: "iPad8,1" is also a prefix of the A12Z models iPad8,10-12. */
             if (strncmp(p + off, "J317", 4) == 0 || strncmp(p + off, "J318", 4) == 0 ||
-                strncmp(p + off, "J320", 4) == 0 || strncmp(p + off, "J321", 4) == 0 ||
-                strncmp(p + off, "iPad8,1", 7) == 0 || strncmp(p + off, "iPad8,2", 7) == 0 ||
-                strncmp(p + off, "iPad8,3", 7) == 0 || strncmp(p + off, "iPad8,4", 7) == 0 ||
-                strncmp(p + off, "iPad8,5", 7) == 0 || strncmp(p + off, "iPad8,6", 7) == 0 ||
-                strncmp(p + off, "iPad8,7", 7) == 0 || strncmp(p + off, "iPad8,8", 7) == 0) {
+                strncmp(p + off, "J320", 4) == 0 || strncmp(p + off, "J321", 4) == 0) {
                 is_a12x = true;
                 break;
             }

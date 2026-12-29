@@ -59,12 +59,9 @@ static bool is_a12x_board(void) {
         CFIndex len = CFDataGetLength((CFDataRef)compat);
         for (CFIndex off = 0; off < len; ) {
             size_t slen = strnlen(p + off, (size_t)(len - off));
+            /* Board names only: "iPad8,1" is also a prefix of the A12Z models iPad8,10-12. */
             if (strncmp(p + off, "J317", 4) == 0 || strncmp(p + off, "J318", 4) == 0 ||
-                strncmp(p + off, "J320", 4) == 0 || strncmp(p + off, "J321", 4) == 0 ||
-                strncmp(p + off, "iPad8,1", 7) == 0 || strncmp(p + off, "iPad8,2", 7) == 0 ||
-                strncmp(p + off, "iPad8,3", 7) == 0 || strncmp(p + off, "iPad8,4", 7) == 0 ||
-                strncmp(p + off, "iPad8,5", 7) == 0 || strncmp(p + off, "iPad8,6", 7) == 0 ||
-                strncmp(p + off, "iPad8,7", 7) == 0 || strncmp(p + off, "iPad8,8", 7) == 0) {
+                strncmp(p + off, "J320", 4) == 0 || strncmp(p + off, "J321", 4) == 0) {
                 match = true;
                 break;
             }
@@ -195,7 +192,7 @@ static void *btsync_thread(void *arg) {
     os_log(log, "Resolved BTChipController singleton at +0x%llx",
            (unsigned long long)((uintptr_t)singleton_ptr - (uintptr_t)bt_mh));
 
-    int fast_iters = 0;
+    int wait_iters = 0, fast_iters = 0;
     for (;;) {
         if (global_chip_id && *global_chip_id == 1u) {
             *global_chip_id = BTD_CHIPSET_BCM_4377;
@@ -213,13 +210,29 @@ static void *btsync_thread(void *arg) {
                     os_log(log, "Enabled BD_VSC_OP_BT_SYNC on BTChipController (chip_id=%u)",
                            *chip_id);
                 }
+                if (!a12x) {
+                    /* Already enabled: monitor at very low cadence (5 s) in case controller resets after sleep. */
+                    wait_iters = 0;
+                    sleep(5);
+                    continue;
+                }
                 if (fast_iters >= 20000) {
                     sleep(2);
                     continue;
                 }
             }
         }
-        /* Poll at 500 us during first 10 s of chip bring-up so BCM4377B2 chipset ID
+        if (!a12x) {
+            /* Fast 50 ms poll for first 30 s of bringup, then back off to 500 ms when Bluetooth is off. */
+            if (wait_iters < 600) {
+                wait_iters++;
+                usleep(50000);
+            } else {
+                usleep(500000);
+            }
+            continue;
+        }
+        /* A12X: poll at 500 us during first 10 s of chip bring-up so BCM4377B2 chipset ID
          * is mapped before setChipsetID() runs, then back off to 100 ms. */
         if (fast_iters < 20000) {
             fast_iters++;

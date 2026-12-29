@@ -588,7 +588,7 @@ ln -sfn "/System/Library/Extensions/AGXMetalA12.bundle/Contents/Frameworks/libag
 extract_and_retag "/System/Library/Extensions/AGXMetalA12.bundle/AGXMetalA12" \
                   "AGXMetalA12" "$A12_DST/Contents/MacOS/AGXMetalA12" \
                   --add-dylib "@loader_path/../Frameworks/libagxa12_macos_glue.dylib"
-if [ "${STAGE_ROSETTA_CRYPTEX:-1}" -eq 1 ] && [ -f "$REPO/out/shims/AGXMetalA12_x86_64" ]; then
+if [ -f "$REPO/out/shims/AGXMetalA12_x86_64" ]; then
     if lipo -info "$A12_DST/Contents/MacOS/AGXMetalA12" 2>/dev/null | grep -q "Non-fat"; then
         A12_ARM64E="$A12_DST/Contents/MacOS/AGXMetalA12.arm64e"
         mv "$A12_DST/Contents/MacOS/AGXMetalA12" "$A12_ARM64E"
