@@ -7,7 +7,14 @@ ARCH     := -arch arm64e
 MINVER   := -mmacosx-version-min=15.0
 CFLAGS   := $(ARCH) $(MINVER) -O2 -Wall -Wextra
 IOS_SDK  := $(shell xcrun --sdk iphoneos --show-sdk-path 2>/dev/null)
-IOS_CC   := xcrun --sdk iphoneos clang
+ifeq ($(strip $(IOS_SDK)),)
+IOS_SDK   := $(firstword $(wildcard $(MACOSONIPAD_IOS_SDK) $(HOME)/.cache/macosonipad/sdks/iPhoneOS.sdk ../out/sdks/iPhoneOS.sdk))
+IOS_CC    := clang
+IOS_FLAGS := -target arm64e-apple-ios17.0 -isysroot $(IOS_SDK)
+else
+IOS_CC    := xcrun --sdk iphoneos clang
+IOS_FLAGS := -arch arm64e -isysroot $(IOS_SDK) -miphoneos-version-min=17.0
+endif
 OUTDIR   := ../out/shims
 TOOLSDIR := ../out/tools
 
@@ -67,7 +74,7 @@ $(OUTDIR)/smc_dump: smc_dump.c smc_dump.entitlements | $(OUTDIR)
 	codesign -f -s - --timestamp=none --entitlements smc_dump.entitlements $@
 
 $(OUTDIR)/ipad_ramdiskd: ipad_ramdiskd.c ipad_ramdiskd.entitlements | $(OUTDIR)
-	$(IOS_CC) -arch arm64e -isysroot $(IOS_SDK) -miphoneos-version-min=17.0 -O2 -Wall -Wextra \
+	$(IOS_CC) $(IOS_FLAGS) -O2 -Wall -Wextra \
 		-o $@ $<
 	codesign -f -s - --timestamp=none --entitlements ipad_ramdiskd.entitlements $@
 

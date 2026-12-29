@@ -457,10 +457,10 @@ if [ -d "$REPO/out/shims/WindowServerTransportAllow.feature" ]; then
     maybe_chown -R root:wheel "$TARGET/System/Library/CoreAccessories/PlugIns/Features/WindowServerTransportAllow.feature"
     cp "$REPO/out/shims/WindowServerTransportAllow.feature/Contents/MacOS/WindowServerTransportAllow" "$TRANSPLANTED_DIR/WindowServerTransportAllow"
 fi
-if [ -d "$REPO/rotation_control" ]; then
-    make -C "$REPO/rotation_control" all >/dev/null
+if [ -d "$REPO/rotation_control" ] && xcrun -f appintentsmetadataprocessor >/dev/null 2>&1; then
+    make -C "$REPO/rotation_control" all >/dev/null || echo "  [!] Warning: optional rotation_control build failed (continuing without RotationLock.app)" >&2
 fi
-if [ -d "$REPO/out/rotation_control/Rotation Lock.app" ]; then
+if [ -f "$REPO/out/rotation_control/Rotation Lock.app/Contents/MacOS/RotationLock" ]; then
     mkdir -p "$TARGET/System/Library/CoreServices"
     rm -rf "$TARGET/System/Library/CoreServices/RotationLock.app" "$TARGET/System/Library/CoreServices/Rotation Lock.app" "$TARGET/Library/Application Support/macOSOniPad/Rotation Lock.app"
     ditto "$REPO/out/rotation_control/Rotation Lock.app" "$TARGET/System/Library/CoreServices/Rotation Lock.app"
@@ -565,7 +565,7 @@ extract_and_retag() {
 }
 
 # Derive minimum system version dynamically from the staged macOS SystemVersion.plist
-MAC_MIN_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :ProductVersion' "$TARGET/System/Library/CoreServices/SystemVersion.plist" 2>/dev/null | awk -F. '{print $1"."$2}')"
+MAC_MIN_VERSION="$( (/usr/libexec/PlistBuddy -c 'Print :ProductVersion' "$TARGET/System/Library/CoreServices/SystemVersion.plist" 2>/dev/null || true) | awk -F. '{print $1"."$2}')"
 MAC_MIN_VERSION="${MAC_MIN_VERSION:-$(printf '%s' "${MAC_VERSION:-26.0}" | awk -F. '{print $1"."$2}')}"
 
 # 6a. AGXMetalA12.bundle (clean macOS Contents/MacOS + Contents/Frameworks/libagxa12_macos_glue.dylib)
@@ -588,7 +588,7 @@ ln -sfn "/System/Library/Extensions/AGXMetalA12.bundle/Contents/Frameworks/libag
 extract_and_retag "/System/Library/Extensions/AGXMetalA12.bundle/AGXMetalA12" \
                   "AGXMetalA12" "$A12_DST/Contents/MacOS/AGXMetalA12" \
                   --add-dylib "@loader_path/../Frameworks/libagxa12_macos_glue.dylib"
-if [ -f "$REPO/out/shims/AGXMetalA12_x86_64" ]; then
+if [ "${STAGE_ROSETTA_CRYPTEX:-1}" -eq 1 ] && [ -f "$REPO/out/shims/AGXMetalA12_x86_64" ]; then
     if lipo -info "$A12_DST/Contents/MacOS/AGXMetalA12" 2>/dev/null | grep -q "Non-fat"; then
         A12_ARM64E="$A12_DST/Contents/MacOS/AGXMetalA12.arm64e"
         mv "$A12_DST/Contents/MacOS/AGXMetalA12" "$A12_ARM64E"
@@ -2233,8 +2233,6 @@ for check in \
     "$TARGET/usr/local/bin/mt_probe" \
     "$TARGET/usr/local/bin/ipad_buttond" \
     "$TARGET/usr/local/bin/ipad_rotated" \
-    "$TARGET/System/Library/CoreServices/Rotation Lock.app/Contents/MacOS/RotationLock" \
-    "$TARGET/System/Library/CoreServices/Rotation Lock.app/Contents/PlugIns/RotationLockControl.appex/Contents/MacOS/RotationLockControl" \
     "$BTM_LA_DIR/com.macosonipad.cc-seed.plist" \
     "$TARGET/System/Library/CoreServices/Flashlight.app/Contents/MacOS/Flashlight" \
     "$TARGET/System/Library/CoreServices/Flashlight.app/Contents/PlugIns/FlashlightControl.appex/Contents/MacOS/FlashlightControl" \

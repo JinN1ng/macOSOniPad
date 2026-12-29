@@ -56,7 +56,7 @@ $(STAMP): RotationLockHost.swift RotationLockControl.swift ControlVisibilityFix.
 		--toolchain-dir "$(TOOLCHAIN)" \
 		--module-name RotationLockControl \
 		--sdk-root "$(SDK)" \
-		--xcode-version 2700 \
+		--xcode-version 2600 \
 		--platform-family macOS \
 		--deployment-target 26.0 \
 		--target-triple $(TARGET) \
