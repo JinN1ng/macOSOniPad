@@ -14,14 +14,16 @@ Empirically verified end-to-end on **2018 iPad Pro 11" Wi-Fi (`j317` / `iPad8,1`
 | Touchscreen (`AppleMultitouchDevice` / `Multitouch.img4`) | Working | **Requires `EPRO=1`** (do **not** send `CUSTOM_DEMOTE`) |
 | Auto-rotation (`AppleSPU` / AOP accelerometer & gyro) | Working | Requires A12X `aop_fw` (`aopfw-ipad8aop.RELEASE.im4p`) |
 | Wi-Fi (`BCM4377` / `pci14e4,4488` / `monstroa`) | Working | Requires `23H250` `C-4377__s-B1/B2/B3` + `monstroa-PlatformConfig.plist` |
-| Bluetooth (`BCM4377B2` / `MonstroA`, FW `21.1.238.6955`) | Working | Requires `23H250` `BCM4377B2_*` firmware in `/usr/share/firmware/bluetooth/` |
+| Bluetooth (`BCM4377B2` / `MonstroA`, FW `21.1.238.6955`) | Working | Requires `23H250` `BCM4377B2_*` firmware + `libbt_btsync` chipset ID mapping (`1 -> 0x13` `BCM_4377`) |
+| Apple Pencil (2nd Gen) | Paired / Synced | Magnetic OOB pairing, auth, battery telemetry, and `BD_VSC_OP_BT_SYNC` (`AppleMultitouchTimestampSync`) active |
 | Rear & Front Cameras (`H10ISP` / `CMCapture`) | Working | Requires A12X `isp_fw` + `23H250` `CMCapture/J317` & `isp/afpp/j317/ispane.afpp` |
 | Built-in Microphone (`Hawking` / `Digital Mic`) | Working | Registered via `AppleEmbeddedAudioDevice` |
-| Battery Telemetry (`AppleSmartBattery`) | Working | Percentage, voltage, live wattage, temperature |
+| Battery Telemetry (`AppleSmartBattery` + PMU Temp) | Working | Percentage, voltage, live wattage, and SoC PMU temperature via `IOHIDEventSystem` (`0xFF00:5`) |
 | Display Sleep / Wake (`ipad_buttond`) | Working | Auto-switches to display-only sleep on A12X (avoids `SMC:ace` hang) |
+| NVMe `fsboot` (`iBSS-stick` + `Preboot`) | Working | Verified 5s boot from Mac via `iBSS-stick` + `bootx` (use IM4P type `trst` for `StaticTrustCache.img4`). Standalone Waveshare RP2350-USB-A requires removing board resistor `R13` (or using a board without `R13` such as Pico 2) |
 | NVMe Encrypted Swap (`/System/Volumes/VM/swapfile`) | Enabled | Patched via `patch_vm_enable_swap` |
-| Internal Quad Speakers (`MAX98728`) | Not working | `24C101` (A12Z) kernelcache only ships `AppleCS35L91Amp`, not `MAX98728`; use Bluetooth or USB-C audio |
-| USB-C Charging in macOS (`HPM,11` / `SMC:ace`) | Not working | Upstream `usbliter8-t8027` Issue #3 (`ACE_ALLCALL_GET_IRQ_STATE`); charge in iPadOS or via Magic Keyboard Smart Connector |
+| Internal Quad Speakers (`MAX98728`) | Not working | `24C101` (A12Z) kernelcache only ships `AppleCS35L91Amp`, not `MAX98728`; use Bluetooth/USB-C audio (or TrustCache-signed `arm64e` `BlackHole 2ch` HAL for headless web video playback) |
+| USB-C Charging in macOS (`HPM,11` / `SMC:ace`) | Limited / Upstream | Upstream `usbliter8-t8027` `ROM Restart` ACE double-init (`ACE_ALLCALL_GET_IRQ_STATE`, see `nfzerox/macOSOniPad#29`); unplugged cold reboot into stock iPadOS resets ACE |
 
 ---
 
