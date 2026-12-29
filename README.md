@@ -20,7 +20,7 @@ macOS on iPad is a community project and not affiliated with Apple. Contribution
 
 ### Which iPad model does this support?
 
-As of right now, this project supports running macOS Golden Gate 27.3.1 on iPad Pro 11-inch (A12Z). With a frontier coding agent and some patience, this project can be ported to any iPad with A12, A12X, A12Z, or A13 chip. If you've successfully ported macOS to another iPad, please [open a pull request](https://github.com/nfzerox/macOSOniPad/pulls). Contributions are welcome!
+As of right now, this project supports running macOS Golden Gate 27.3.1 on iPad Pro 11-inch (A12Z). Experimental 2018 iPad Pro 11-inch (A12X / `j317`) bring-up is also included — see [docs/A12X-J317-GUIDE.md](docs/A12X-J317-GUIDE.md) for verified hardware status, required legacy firmware overlay, and known issues. With a frontier coding agent and some patience, this project can be ported to any iPad with A12, A12X, A12Z, or A13 chip. If you've successfully ported macOS to another iPad, please [open a pull request](https://github.com/nfzerox/macOSOniPad/pulls). Contributions are welcome!
 
 ### How well do apps and peripherals work?
 
