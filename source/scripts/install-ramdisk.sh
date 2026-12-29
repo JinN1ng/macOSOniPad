@@ -98,12 +98,42 @@ def connect_usbmux_direct() -> socket.socket:
         if d["Properties"].get("ConnectionType") == "USB" and d["Properties"].get("ProductID") == 0x12AC
     ]
     if len(devs) != 1:
-        raise SystemExit(f"Expected exactly one USB restore-mode device, found {len(devs)}")
+        raise SystemExit(f"Expected exactly one USB restore-mode device, found {len(devs)}{usb_hint() if not devs else ''}")
     s = conn()
     r = req(s, {"MessageType": "Connect", "DeviceID": devs[0]["DeviceID"], "PortNumber": socket.htons(2222)})
     if r.get("Number") != 0:
         raise SystemExit(f"usbmuxd connect failed: {r.get('Number')}")
     return s
+
+
+def usb_hint() -> str:
+    """Say whether this Mac sees the ramdisk over USB at all (Apple 05ac:12ac)."""
+    if sys.platform != "darwin":
+        return ""
+    import plistlib
+
+    try:
+        out = subprocess.run(["ioreg", "-p", "IOUSB", "-l", "-a"], capture_output=True, timeout=10).stdout
+        nodes = [plistlib.loads(out)]
+    except Exception:
+        return ""
+    while nodes:
+        node = nodes.pop()
+        if node.get("idVendor") == 0x05AC and node.get("idProduct") == 0x12AC:
+            return (
+                "\nYour Mac sees the iPad over USB, but ipad_ramdiskd does not answer."
+                "\n  - Wait a few seconds and try again."
+                "\n  - Unplug other iPhones and iPads from this Mac."
+                "\n  - If that does not help, boot the ramdisk again: ./start.sh ramdisk"
+            )
+        nodes += node.get("IORegistryEntryChildren", [])
+    return (
+        "\nYour Mac does not see the iPad over USB. If the iPad shows the Apple logo with a progress bar:"
+        "\n  - Unplug the USB-C cable, wait 10 seconds and connect the iPad directly to this Mac (no hub, no RP2350)."
+        "\n  - Unlock the Mac and allow the accessory if macOS asks."
+        "\n  - Try the cable the other way round, or another USB-C port of the Mac."
+        "\n  - If that does not help or the screen is black, boot the ramdisk again: ./start.sh ramdisk"
+    )
 
 
 def connect_with_iproxy(port: int, start_iproxy: bool) -> tuple[socket.socket, subprocess.Popen | None, bool]:
@@ -137,7 +167,7 @@ def connect_with_iproxy(port: int, start_iproxy: bool) -> tuple[socket.socket, s
             time.sleep(0.5)
     if proc:
         proc.terminate()
-    raise SystemExit(f"Could not connect to ipad_ramdiskd on 127.0.0.1:{port}: {last_err}")
+    raise SystemExit(f"Could not connect to ipad_ramdiskd on 127.0.0.1:{port}: {last_err or 'no answer'}{usb_hint()}")
 
 
 def _set_cfg_var(txt: str, key: str, val: str, exported: bool = False) -> str:

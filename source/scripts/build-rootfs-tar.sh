@@ -3,8 +3,7 @@
 # tarball(s) on SCRATCH_DIR ready for one-command USB streaming via install-ramdisk.sh.
 #
 # Usage:
-#   scripts/build-rootfs-tar.sh [output.tar]
-#   sudo scripts/build-rootfs-tar.sh [output.tar]   # preserves exact non-root daemon uid/gid
+#   sudo scripts/build-rootfs-tar.sh [output.tar]
 #
 # When MACOSONIPAD_VOLUME_LAYOUT=split (default), produces three split-volume PAX tarballs:
 #   <output>.system.tar   -> Macintosh HD (/ ro)
@@ -12,6 +11,13 @@
 #   <output>.preboot.tar  -> Preboot (/System/Volumes/Preboot rw, Cryptexes)
 # When MACOSONIPAD_VOLUME_LAYOUT=single, produces a single <output>.tar.
 set -euo pipefail
+
+if [ "$(id -u)" -ne 0 ]; then
+    # Without root the files in os.dmg belong to the user. dyld then ignores the DriverKit cache,
+    # no DriverKit driver starts and the iPad stays on a black screen.
+    echo "Error: build-rootfs-tar.sh needs root, or the iPad will not boot. Use ./start.sh, or run it with sudo." >&2
+    exit 1
+fi
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 [ -f "$REPO/config.env" ] && source "$REPO/config.env" || source "$REPO/config.env.example"
@@ -31,15 +37,7 @@ trap cleanup EXIT
 
 echo "[1/3] Creating temporary ${STAGE_IMG_SIZE:-64g} APFS sparseimage for full macOS ${MAC_VERSION:-$MAC_BUILD} (${MAC_BUILD}) staging..."
 hdiutil create -size "${STAGE_IMG_SIZE:-64g}" -type SPARSE -fs APFS -volname macOS-iPad-Stage "$IMG" >/dev/null
-if [ "$(id -u)" -eq 0 ]; then
-    hdiutil attach "$IMG" -mountpoint "$MNT" -owners on -nobrowse >/dev/null
-    STAGE_ARGS=()
-    TAR_OWN_ARGS=()
-else
-    hdiutil attach "$IMG" -mountpoint "$MNT" -nobrowse >/dev/null
-    STAGE_ARGS=(--no-sudo-check)
-    TAR_OWN_ARGS=(--uid 0 --gid 0 --uname root --gname wheel)
-fi
+hdiutil attach "$IMG" -mountpoint "$MNT" -owners on -nobrowse >/dev/null
 
 STAGE_DIR="$MNT"
 if [ "$VOLUME_LAYOUT" = "split" ]; then
@@ -54,7 +52,7 @@ STAGE_DONE_FILE="$STAGE_DONE_FILE" \
 MACOSONIPAD_VOLUME_LAYOUT="$VOLUME_LAYOUT" \
 MACOSONIPAD_CRYPTEX="$CRYPTEX_MODE" \
 MACOSONIPAD_STAGE_ROSETTA_CRYPTEX="${MACOSONIPAD_STAGE_ROSETTA_CRYPTEX:-1}" \
-    "$REPO/scripts/stage-rootfs.sh" "$STAGE_DIR" ${STAGE_ARGS[@]+"${STAGE_ARGS[@]}"}
+    "$REPO/scripts/stage-rootfs.sh" "$STAGE_DIR"
 [ -f "$STAGE_DONE_FILE" ] || { echo "Error: stage-rootfs.sh did not finish" >&2; exit 1; }
 rm -f "$STAGE_DONE_FILE"
 
@@ -141,11 +139,9 @@ if [ "$VOLUME_LAYOUT" = "split" ]; then
     chmod 0755 "$SPLIT_DATA/Users" "$SPLIT_DATA/Library" "$SPLIT_DATA/private" 2>/dev/null || true
     chmod 1777 "$SPLIT_DATA/Users/Shared" "$SPLIT_DATA/private/tmp" "$SPLIT_DATA/private/var/tmp" "$SPLIT_DATA/Library/Caches"
     chmod 1775 "$SPLIT_DATA/cores"
-    if [ "$(id -u)" -eq 0 ]; then
-        chown 0:80 "$SPLIT_DATA/Applications" "$SPLIT_DATA/Users" "$SPLIT_DATA/cores" "$SPLIT_DATA/Library/Caches" 2>/dev/null || true
-        chown 0:0 "$SPLIT_DATA/Users/Shared" "$SPLIT_DATA/private/tmp" "$SPLIT_DATA/private/var/tmp" 2>/dev/null || true
-        chflags sunlnk "$SPLIT_DATA/Applications" "$SPLIT_DATA/Library" "$SPLIT_DATA/Users" "$SPLIT_DATA/private" 2>/dev/null || true
-    fi
+    chown 0:80 "$SPLIT_DATA/Applications" "$SPLIT_DATA/Users" "$SPLIT_DATA/cores" "$SPLIT_DATA/Library/Caches" 2>/dev/null || true
+    chown 0:0 "$SPLIT_DATA/Users/Shared" "$SPLIT_DATA/private/tmp" "$SPLIT_DATA/private/var/tmp" 2>/dev/null || true
+    chflags sunlnk "$SPLIT_DATA/Applications" "$SPLIT_DATA/Library" "$SPLIT_DATA/Users" "$SPLIT_DATA/private" 2>/dev/null || true
 
     # Ensure clean empty mountpoint directories & canonical top-level symlinks on Macintosh HD
     rm -rf "$STAGE_DIR/System/Volumes/Data" "$STAGE_DIR/System/Volumes/Preboot"
@@ -175,14 +171,16 @@ if [ "$VOLUME_LAYOUT" = "split" ]; then
         [ -e "$SPLIT_DATA/$_hp" ] || [ -L "$SPLIT_DATA/$_hp" ] && chflags -h hidden "$SPLIT_DATA/$_hp" 2>/dev/null || true
     done
 
+    # --no-read-sparse: ipad_ramdiskd does not know the sparse format, in which tar stores
+    # cryptex1/current/os.dmg otherwise. It ended up as GNUSparseFile.0/os.dmg.
     OUT_BASE="${OUT_TAR%.tar}"
     SYS_TAR="${OUT_BASE}.system.tar"
     DATA_TAR="${OUT_BASE}.data.tar"
     PREBOOT_TAR="${OUT_BASE}.preboot.tar"
     rm -f "${SYS_TAR}.tmp" "${DATA_TAR}.tmp" "${PREBOOT_TAR}.tmp"
-    COPYFILE_DISABLE=1 tar --format pax ${TAR_OWN_ARGS[@]+"${TAR_OWN_ARGS[@]}"} -cf "${SYS_TAR}.tmp" -C "$STAGE_DIR" .
-    COPYFILE_DISABLE=1 tar --format pax ${TAR_OWN_ARGS[@]+"${TAR_OWN_ARGS[@]}"} -cf "${DATA_TAR}.tmp" -C "$SPLIT_DATA" .
-    COPYFILE_DISABLE=1 tar --format pax ${TAR_OWN_ARGS[@]+"${TAR_OWN_ARGS[@]}"} -cf "${PREBOOT_TAR}.tmp" -C "$SPLIT_PREBOOT" .
+    COPYFILE_DISABLE=1 /usr/bin/tar --format pax --no-read-sparse -cf "${SYS_TAR}.tmp" -C "$STAGE_DIR" .
+    COPYFILE_DISABLE=1 /usr/bin/tar --format pax --no-read-sparse -cf "${DATA_TAR}.tmp" -C "$SPLIT_DATA" .
+    COPYFILE_DISABLE=1 /usr/bin/tar --format pax --no-read-sparse -cf "${PREBOOT_TAR}.tmp" -C "$SPLIT_PREBOOT" .
     mv "${SYS_TAR}.tmp" "$SYS_TAR"
     mv "${DATA_TAR}.tmp" "$DATA_TAR"
     mv "${PREBOOT_TAR}.tmp" "$PREBOOT_TAR"
@@ -195,7 +193,7 @@ else
     echo "[3/3] Packing single-volume PAX tarball -> $OUT_TAR ..."
     TMP_TAR="${OUT_TAR}.tmp"
     rm -f "$TMP_TAR"
-    COPYFILE_DISABLE=1 tar --format pax ${TAR_OWN_ARGS[@]+"${TAR_OWN_ARGS[@]}"} -cf "$TMP_TAR" -C "$STAGE_DIR" .
+    COPYFILE_DISABLE=1 /usr/bin/tar --format pax --no-read-sparse -cf "$TMP_TAR" -C "$STAGE_DIR" .
     mv "$TMP_TAR" "$OUT_TAR"
 
     echo "[OK] Pre-staged macOS ${MAC_VERSION:-$MAC_BUILD} (${MAC_BUILD}) rootfs archive ready:"

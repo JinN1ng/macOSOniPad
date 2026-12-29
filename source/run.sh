@@ -1594,7 +1594,9 @@ cmd_guided_boot() {
         if [ "$ok" -eq 1 ]; then
             info "ipad_ramdiskd is ready over USB."
         else
-            warn "Ramdisk is still coming up — you can verify manually with: ./scripts/install-ramdisk.sh ping"
+            warn "The installer ramdisk does not answer yet."
+            "$PYTHON" "$REPO/scripts/install-ramdisk.sh" ping || true
+            info "Check again with: source/scripts/install-ramdisk.sh ping"
         fi
     fi
 }
