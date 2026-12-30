@@ -105,7 +105,9 @@ extern CFIndex IOHIDEventGetIntegerValue(IOHIDEventRef event, uint32_t field);
 #define USAGE_PAGE_DIGITIZER 0x0D
 #define USAGE_TOUCHSCREEN   0x04
 #define USAGE_TRACKPAD      0x0C
+#define COVER_DEBOUNCE_NS   (120LL * 1000000LL)
 #define COVER_SETTLE_NS     (700LL * 1000000LL)
+#define COVER_SETTLE_DISP_NS (250LL * 1000000LL)
 #define COVER_RETRY_NS      (5LL * 1000000000LL)
 #define COVER_NOTIFICATION  "com.macosonipad.cover-closed"      /* its state is 1 while closed */
 #define TOUCH_ON            0       /* InputDetectionMode, 255 is also the state after boot */
@@ -131,6 +133,7 @@ static uint64_t g_last_shot_ts = 0;
 static uint64_t g_last_sleep_ts = 0;
 static _Atomic bool g_cover_closed = false;
 static _Atomic uint64_t g_cover_closed_ts = 0;
+static unsigned g_cover_gen = 0;
 static _Atomic unsigned g_dropped_keys, g_dropped_touches;
 static CFRunLoopRef g_filter_loop;      /* the next two belong to its thread */
 static bool g_key_dropped[256];
@@ -173,13 +176,52 @@ static void configure_button_repeat_delays(CFDictionaryRef match);
 static void cover_check(int64_t delay);
 static void cover_event(bool closed);
 static bool cover_is_closed(void);
+static bool display_is_asleep(void);
 static void display_off(void);
 static void block_input(bool on);
 static void on_filter_thread(void (^block)(void));
 static void silence_input(bool on);
 
+static bool iokit_service_power_off(const char *class_name, bool *found) {
+    io_service_t svc = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(class_name));
+    if (!svc) return false;
+    *found = true;
+    bool off = false;
+    CFDictionaryRef pm = IORegistryEntryCreateCFProperty(svc, CFSTR("IOPowerManagement"), kCFAllocatorDefault, 0);
+    IOObjectRelease(svc);
+    if (pm && CFGetTypeID(pm) == CFDictionaryGetTypeID()) {
+        CFNumberRef state = CFDictionaryGetValue(pm, CFSTR("CurrentPowerState"));
+        int64_t val = 1;
+        if (state && CFGetTypeID(state) == CFNumberGetTypeID() &&
+            CFNumberGetValue(state, kCFNumberSInt64Type, &val)) {
+            off = (val == 0);
+        }
+    }
+    if (pm) CFRelease(pm);
+    return off;
+}
+
+/* Query display sleep state directly from IOKit so it works accurately from a root
+ * LaunchDaemon (where CoreGraphics CGDisplayIsAsleep() lacks a GUI session connection). */
+static bool display_is_asleep(void) {
+    bool found = false;
+    bool off = iokit_service_power_off("AppleARMBacklight", &found);
+    if (found) return off;
+    off = iokit_service_power_off("AppleCLCD", &found);
+    if (found) return off;
+    return CGDisplayIsAsleep(CGMainDisplayID());
+}
+
 static void wake_display(void) {
-    IOPMAssertionDeclareUserActivity(CFSTR("iPadWake"), kIOPMUserActiveLocal, &g_wake_aid);
+    IOReturn kr = IOPMAssertionDeclareUserActivity(CFSTR("iPadWake"), kIOPMUserActiveLocal, &g_wake_aid);
+    if (kr != kIOReturnSuccess) {
+        g_wake_aid = 0;
+        kr = IOPMAssertionDeclareUserActivity(CFSTR("iPadWake"), kIOPMUserActiveLocal, &g_wake_aid);
+    }
+    if (kr != kIOReturnSuccess) {
+        fprintf(stderr, "ipad_buttond: wake_display failed (0x%x)\n", kr);
+        fflush(stderr);
+    }
 }
 
 static uint64_t now_ns(void) {
@@ -415,9 +457,10 @@ static bool cover_is_closed(void) {
 static void cover_check(int64_t delay) {
     static unsigned gen;
     unsigned mine = ++gen;
+    unsigned cover_gen = g_cover_gen;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay), dispatch_get_main_queue(), ^{
-        if (mine != gen || !g_cover_closed) return;
-        if (!g_in_sleep && !(g_display_sleep_only && CGDisplayIsAsleep(CGMainDisplayID()))) trigger_sleep();
+        if (mine != gen || cover_gen != g_cover_gen || !g_cover_closed) return;
+        if (!g_in_sleep && !(g_display_sleep_only && display_is_asleep())) trigger_sleep();
         cover_check(COVER_RETRY_NS);
     });
 }
@@ -567,12 +610,14 @@ static void block_input(bool on) {
 }
 
 /* A display-off or sleep request from just before the cover opened may only arrive afterwards */
-static void wake_after_opening(int tries) {
+static void wake_after_opening(int tries, unsigned cover_gen) {
+    if (g_cover_closed || cover_gen != g_cover_gen) return;
     wake_display();
     if (tries <= 1) return;
     uint64_t sleep_ts = g_last_sleep_ts;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        if (!g_cover_closed && g_last_sleep_ts == sleep_ts) wake_after_opening(tries - 1);
+        if (!g_cover_closed && cover_gen == g_cover_gen && g_last_sleep_ts == sleep_ts)
+            wake_after_opening(tries - 1, cover_gen);
     });
 }
 
@@ -580,16 +625,24 @@ static void cover_event(bool closed) {
     if (g_cover_closed == closed) return;
     if (closed) g_cover_closed_ts = now_ns();
     g_cover_closed = closed;
+    unsigned my_gen = ++g_cover_gen;
     fprintf(stderr, "ipad_buttond: cover %s%s", closed ? "closed" : "opened", g_in_sleep ? " in sleep" : "");
     if (closed) fprintf(stderr, "\n");
     else fprintf(stderr, ", dropped %u key and %u touch events\n", (unsigned)g_dropped_keys, (unsigned)g_dropped_touches);
     fflush(stderr);
     on_filter_thread(^{ block_input(closed); });
     silence_input(closed);
-    if (closed)
-        cover_check(COVER_SETTLE_NS);
-    else
-        wake_after_opening(4);
+    if (closed) {
+        int64_t settle = g_display_sleep_only ? COVER_SETTLE_DISP_NS : COVER_SETTLE_NS;
+        cover_check(settle);
+    } else {
+        /* Debounce brief magnetic bounce on lid open before firing wake assertions */
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, COVER_DEBOUNCE_NS), dispatch_get_main_queue(), ^{
+            if (my_gen != g_cover_gen || g_cover_closed) return;
+            g_last_wake_ts = now_ns();
+            wake_after_opening(3, my_gen);
+        });
+    }
 }
 
 /* Takes the cover sensor away from macOS, for which closing the cover would be a key press */
@@ -632,7 +685,7 @@ static void on_hid_event(void *target, void *refcon, IOHIDServiceClientRef servi
     } else if (usage == USAGE_POWER) {
         bool now_down = (down != 0);
         bool any_vol_down = g_vol_up_down || g_vol_down_down;
-        bool disp_asleep = g_display_sleep_only && CGDisplayIsAsleep(CGMainDisplayID());
+        bool disp_asleep = g_display_sleep_only && display_is_asleep();
         if (now_down && (g_in_sleep || disp_asleep)) wake_display();
         if (now_down && !g_power_down) {
             g_power_ts = ts;

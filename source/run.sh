@@ -151,14 +151,24 @@ banner() {
     printf '====================================================================\n\n'
 }
 
+unblock_stdin() {
+    [ -t 0 ] || return 0
+    local py="${PYTHON:-}"
+    [ -x "$py" ] || py="/usr/bin/python3"
+    [ -x "$py" ] || return 0
+    "$py" -c 'import fcntl, os; f = fcntl.fcntl(0, fcntl.F_GETFL); f & os.O_NONBLOCK and fcntl.fcntl(0, fcntl.F_SETFL, f & ~os.O_NONBLOCK)' 2>/dev/null || true
+}
+
 pause_enter() {
     local msg="${1:-Press Return to continue...}"
+    unblock_stdin
     printf '\n%s ' "$msg"
     read -r _
 }
 
 ask_yes_no() {
     local prompt="$1" default="${2:-Y}" ans
+    unblock_stdin
     if [ "$default" = "Y" ]; then
         printf '%s [Y/n]: ' "$prompt"
     else
@@ -1117,7 +1127,7 @@ cmd_rebuild() {
     "$REPO/scripts/build-bootset.sh" "$mac_set"
     verify_bootset "$rd_set"
     verify_bootset "$mac_set"
-    PYTHONPATH="$REPO" "$PYTHON" -m patcher.verify_static
+    PYTHONPATH="$REPO" "$PYTHON" -m patcher.verify_static --board "${BOARD:-j417}"
     info "All bootsets built and strictly verified."
 }
 
@@ -1405,9 +1415,12 @@ overlay_multitouch_if_needed() {
 
     local mt_im4p="" mt_tag=""
     for mt_tag in "${BOARD:-j417}" "${IBOOT_TAG:-j417}"; do
-        mt_im4p="$(find "$SCRATCH_DIR/fw/ipad_${IPAD_BUILD}" \
-            -iname "${mt_tag}_Multitouch.im4p" ! -name '._*' -size +100k 2>/dev/null | head -n 1 || true)"
-        [ -n "$mt_im4p" ] && break
+        for _fw_dir in "$SCRATCH_DIR/fw/ipad_${IPAD_BUILD}" "$SCRATCH_DIR/fw"; do
+            [ -d "$_fw_dir" ] || continue
+            mt_im4p="$(find "$_fw_dir" \
+                -iname "${mt_tag}_Multitouch.im4p" ! -name '._*' -size +100k 2>/dev/null | head -n 1 || true)"
+            [ -n "$mt_im4p" ] && break 2
+        done
     done
     [ -n "$mt_im4p" ] && [ -s "$mt_im4p" ] || return 0
 

@@ -19,7 +19,7 @@ Empirically verified end-to-end on **2018 iPad Pro 11" Wi-Fi (`j317` / `iPad8,1`
 | Rear & Front Cameras (`H10ISP` / `CMCapture`) | Working | Requires A12X `isp_fw` + `23H250` `CMCapture/J317` & `isp/afpp/j317/ispane.afpp` |
 | Built-in Microphone (`Hawking` / `Digital Mic`) | Working | Registered via `AppleEmbeddedAudioDevice` |
 | Battery Telemetry (`AppleSmartBattery` + PMU Temp) | Working | Percentage, voltage, live wattage, and SoC PMU temperature via `IOHIDEventSystem` (`0xFF00:5`) |
-| Display Sleep / Wake (`ipad_buttond`) | Working | Auto-switches to display-only sleep on A12X (avoids `SMC:ace` hang) |
+| Display Sleep / Wake & Smart Folio Cover (`ipad_buttond`) | Working | Auto-switches to display-only sleep on A12X (avoids `SMC:ace` hang), queries IOKit `AppleARMBacklight`/`AppleCLCD` power state directly, and supports Smart Folio magnetic cover close/open |
 | NVMe `fsboot` (`iBSS-stick` + `Preboot`) | Working | Verified 5s boot from Mac via `iBSS-stick` + `bootx` (use IM4P type `trst` for `StaticTrustCache.img4`). Standalone Waveshare RP2350-USB-A requires removing board resistor `R13` (or using a board without `R13` such as Pico 2) |
 | NVMe Encrypted Swap (`/System/Volumes/VM/swapfile`) | Enabled | Patched via `patch_vm_enable_swap` |
 | Internal Quad Speakers (`MAX98728`) | Not working | `24C101` (A12Z) kernelcache only ships `AppleCS35L91Amp`, not `MAX98728`; use Bluetooth/USB-C audio (or TrustCache-signed `arm64e` `BlackHole 2ch` HAL for headless web video playback) |
@@ -57,8 +57,8 @@ Because the A12Z `24C101` IPSW only contains `BCM4378` (`mulana`/`mushua`) Wi-Fi
   - Bluetooth: `/Volumes/System/usr/share/firmware/bluetooth/BCM4377B2_*` -> `/usr/share/firmware/bluetooth/`.
   - Camera: `/Volumes/System/System/Library/PrivateFrameworks/CMCapture.framework/J317` (+ `J317AP` symlink + `CMIOCaptureSession.plist`) and `/Volumes/System/System/Library/Isp/afpp/j317/ispane.afpp`.
 
-### 6. Sleep/Wake Stability (`source/shims/ipad_buttond.c`)
-Full `pmset sleepnow` deep sleep conflicts with the 200 ms `SMC:ace` IRQ storm on 2018 A12X, causing slow or black-screen wakes. `ipad_buttond` now auto-detects `J317`/`J318`/`J320`/`J321` (overridable via `IPAD_BUTTOND_DISPLAY_SLEEP_ONLY=0|1`) and switches to display-only sleep (`SLSDisplayManagerRequestDisplaysIdle`) with `CGDisplayIsAsleep()` wake detection. Also set:
+### 6. Sleep/Wake & Smart Folio Cover Stability (`source/shims/ipad_buttond.c`)
+Full `pmset sleepnow` deep sleep conflicts with the 200 ms `SMC:ace` IRQ storm on 2018 A12X, causing slow or black-screen wakes. `ipad_buttond` auto-detects `J317`/`J318`/`J320`/`J321` (overridable via `IPAD_BUTTOND_DISPLAY_SLEEP_ONLY=0|1`) and switches to display-only sleep (`SLSDisplayManagerRequestDisplaysIdle`), querying `AppleARMBacklight`/`AppleCLCD` `IOPowerManagement.CurrentPowerState` via IOKit so both the top power button and Smart Folio magnetic cover (`0xFF09:0x02`) reliably sleep and wake the display from a root LaunchDaemon. Also set:
 ```bash
 sudo pmset -a sleep 0 standby 0 autopoweroff 0 displaysleep 15
 ```

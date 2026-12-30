@@ -33,7 +33,7 @@ endif
 .PHONY: all clean run
 
 all: $(ALL_DEPS)
-	codesign -f -s - --timestamp=none --entitlements Keyboard.entitlements "$(APP)"
+	xattr -cr "$(APP)" 2>/dev/null || true; codesign -f -s - --timestamp=none --entitlements Keyboard.entitlements "$(APP)"
 	@echo "[OK] Built $(APP)"
 
 $(ICON): $(ICON_SRC)

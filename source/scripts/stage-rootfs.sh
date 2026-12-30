@@ -2063,9 +2063,12 @@ if [ -f "${APTICKET:-}" ]; then
     ln -sfn /usr/standalone/firmware "$ISCPREBOOT_BOOT/firmware"
     MT_IM4P=""
     for _mt_tag in "${BOARD:-j417}" "${IBOOT_TAG:-j417}"; do
-        MT_IM4P="$(find "$SCRATCH_DIR/fw/ipad_${IB}" \
-            -iname "${_mt_tag}_Multitouch.im4p" ! -name '._*' -size +100k 2>/dev/null | head -n 1 || true)"
-        [ -n "$MT_IM4P" ] && break
+        for _fw_dir in "$SCRATCH_DIR/fw/ipad_${IB}" "$SCRATCH_DIR/fw"; do
+            [ -d "$_fw_dir" ] || continue
+            MT_IM4P="$(find "$_fw_dir" \
+                -iname "${_mt_tag}_Multitouch.im4p" ! -name '._*' -size +100k 2>/dev/null | head -n 1 || true)"
+            [ -n "$MT_IM4P" ] && break 2
+        done
     done
     if [ -z "$MT_IM4P" ] && [ -f "${IPAD_IPSW:-}" ]; then
         MT_TMP="$(mktemp -d "${TMPDIR:-/tmp}/mt_im4p.XXXXXX")"
