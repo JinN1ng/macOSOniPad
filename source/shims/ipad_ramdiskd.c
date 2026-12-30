@@ -666,7 +666,9 @@ static void handle_client(int cfd) {
         } else if (strcmp(line, "LSVOL") == 0) {
             /* Enumerate AppleAPFSVolume entries natively via IOKit + CoreFoundation
              * (zero /usr/sbin/ioreg / libncurses.5.4.dylib dependency in RestoreRamDisk). */
-            void *iok = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_LAZY);
+            /* The RestoreRamDisk has no dyld cache and no IOKit.framework/IOKit link. */
+            void *iok = dlopen("/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit", RTLD_LAZY);
+            if (!iok) iok = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_LAZY);
             void *cf  = dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", RTLD_LAZY);
             if (!iok || !cf) {
                 send_str(cfd, "ERR dlopen(IOKit/CoreFoundation) failed\nEXIT 1\n");
@@ -704,6 +706,12 @@ static void handle_client(int cfd) {
                 send_str(cfd, "ERR dlsym(IOKit/CF) failed\nEXIT 1\n");
                 continue;
             }
+            /* The registry has no used or free space; ask APFS.framework (total + free, total + used) */
+            typedef int (*apfs_space_fn)(const char *, uint64_t *, uint64_t *);
+            void *apfs = dlopen("/System/Library/PrivateFrameworks/APFS.framework/APFS", RTLD_LAZY);
+            apfs_space_fn fn_ctr = apfs ? (apfs_space_fn)dlsym(apfs, "APFSContainerGetSpaceInfo") : NULL;
+            apfs_space_fn fn_vol = apfs ? (apfs_space_fn)dlsym(apfs, "APFSVolumeGetSpaceInfo") : NULL;
+
             uint32_t iter = 0;
             void *matching = fn_match("AppleAPFSVolume");
             if (!matching || fn_svcs(0, matching, &iter) != 0) {
@@ -725,7 +733,7 @@ static void handle_client(int cfd) {
                 char bsd[64] = {0};
                 char name[256] = {0};
                 int64_t role = -1;
-                int encrypted = 1;
+                int encrypted = 0; /* iPadOS only sets "Encrypted" on encrypted volumes */
                 int64_t used = 0;
 
                 void *p = fn_prop(svc, k_bsd, NULL, 0);
@@ -758,6 +766,11 @@ static void handle_client(int cfd) {
                 fn_iorel(svc);
 
                 if (bsd[0]) {
+                    uint64_t vol_total = 0, vol_used = 0;
+                    char dev[80];
+                    snprintf(dev, sizeof(dev), "/dev/%s", bsd);
+                    if (used <= 0 && fn_vol && fn_vol(dev, &vol_total, &vol_used) == 0)
+                        used = (int64_t)vol_used;
                     /* Sanitize newlines/tabs in volume name */
                     for (char *q = name; *q; q++) {
                         if (*q == '\n' || *q == '\r' || *q == '\t') *q = ' ';
@@ -769,6 +782,14 @@ static void handle_client(int cfd) {
                 }
             }
             fn_iorel(iter);
+
+            uint64_t total = 0, avail = 0;
+            if (fn_ctr && fn_ctr("/dev/disk1", &total, &avail) == 0 && total) {
+                char out[128];
+                snprintf(out, sizeof(out), "SPACE\t%llu\t%llu\n",
+                         (unsigned long long)total, (unsigned long long)avail);
+                send_str(cfd, out);
+            }
             if (k_bsd) fn_cfrel(k_bsd);
             if (k_full) fn_cfrel(k_full);
             if (k_name) fn_cfrel(k_name);

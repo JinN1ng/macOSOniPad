@@ -1346,6 +1346,10 @@ cat > "$TARGET/Library/Preferences/com.apple.windowserver.plist" <<'PLIST'
 <dict>
     <key>DirectTouchEventType</key>
     <true/>
+    <!-- Draw the pointer with the rest of the screen: its own display plane fails on every hide
+         ("failed set_cursor_surface") and showed up as a purple box on an iPad8,9 -->
+    <key>CAUseSWCursor</key>
+    <true/>
 </dict>
 </plist>
 PLIST

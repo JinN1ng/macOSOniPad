@@ -2,7 +2,7 @@
 
 ![Screenshot of macOS on iPad](source/resources/screenshots/macOS_on_iPad.png)
 
-For the first time ever, run macOS Golden Gate 27 natively (bare metal) on iPad Pro 11-inch (A12Z). Requires [iPad Pro 11-inch (A12Z)](https://support.apple.com/118452), [Waveshare RP2350-USB-A](https://www.amazon.com/waveshare-Development-Raspberry-Dual-Architecture-Microcontroller/dp/B0DXF4WPRV/), [short USB-C to USB-A data cable](https://www.amazon.com/dp/B0CP29QP99), [fast USB-C to USB-C data cable](https://www.amazon.com/ZeroneTeck-Data-Cable-20Gbps-Video/dp/B0C9MGJM78), and Mac with Apple silicon for tethered boot. [Join our Discord server for discussions](https://discord.gg/sSZjc9rWem).
+For the first time ever, run macOS Golden Gate 27 natively (bare metal) on iPad Pro (A12Z). Requires [iPad Pro (A12Z)](https://support.apple.com/118452), [Waveshare RP2350-USB-A](https://www.amazon.com/waveshare-Development-Raspberry-Dual-Architecture-Microcontroller/dp/B0DXF4WPRV/), [short USB-C to USB-A data cable](https://www.amazon.com/dp/B0CP29QP99), [fast USB-C to USB-C data cable](https://www.amazon.com/ZeroneTeck-Data-Cable-20Gbps-Video/dp/B0C9MGJM78), and Mac with Apple silicon for tethered boot. [Join our Discord server for discussions](https://discord.gg/sSZjc9rWem).
 
 To get started, run:
 ```
@@ -20,16 +20,20 @@ macOS on iPad is a community project and not affiliated with Apple. Contribution
 
 ### Which iPad model does this support?
 
-As of right now, this project supports running macOS Golden Gate 27.3.1 on iPad Pro 11-inch (A12Z). Experimental 2018 iPad Pro 11-inch (A12X / `j317`) bring-up is also included — see [docs/A12X-J317-GUIDE.md](docs/A12X-J317-GUIDE.md) for verified hardware status, required legacy firmware overlay, and known issues. With a frontier coding agent and some patience, this project can be ported to any iPad with A12, A12X, A12Z, or A13 chip. If you've successfully ported macOS to another iPad, please [open a pull request](https://github.com/nfzerox/macOSOniPad/pulls). Contributions are welcome!
+As of right now, this project supports running macOS Golden Gate 27.3.1 on iPad Pro (A12Z, A12X). With a frontier coding agent and some patience, this project can be ported to any other iPad with A12 and A13 chip. If you've successfully ported macOS to another iPad, please [open a pull request](https://github.com/nfzerox/macOSOniPad/pulls). Contributions are welcome!
 
 ### How well do apps and peripherals work?
 
-As of right now, iPad Pro 11-inch (A12Z) boots to a responsive macOS desktop with the following working:
+As of right now, iPad Pro (A12Z) boots to a responsive macOS desktop with the following working:
 - Apps: all built-in apps and macOS features work, and third party apps broadly work (including browsers, pro apps and IDEs)
 - Display and power: Hardware accelerated Metal and OpenGL, Liquid Glass, 120 Hz ProMotion, auto rotation with Rotation Lock in Control Center, brightness, battery status, sleep, and wake
 - Input: multi-touch (matches MacBook Pro with PROLED XDR Display), on screen virtual keyboard, Apple Pencil (2nd generation and USB-C), Magic Keyboard with trackpad, Logitech Combo Touch, and hardware buttons
 - Media: quad speakers with orientation-aware stereo, microphone, front and rear cameras, flashlight, as well as hardware H.264 and HEVC video encode and decode
 - Connectivity and storage: Wi-Fi, Bluetooth, AirDrop, AirPlay, SMB file sharing, USB-C peripherals, external drives, and external displays up to 5K
+
+### Can I use another RP2350 board instead of Waveshare RP2350-USB-A?
+
+Yes. [Learn more here](source/docs/rp2350.md).
 
 ## Technical Overview
 

@@ -29,11 +29,37 @@ IMG="${STAGE_IMG_DIR:-$SCRATCH_DIR}/.tmp_full_stage_$$.sparseimage"
 MNT="/tmp/macosonipad_full_stage_mnt_$$"
 mkdir -p "$MNT" "$(dirname "$OUT_TAR")"
 
+remove_partial_tars() {
+    rm -f "${OUT_TAR}.tmp" "${OUT_TAR%.tar}".{system,data,preboot}.tar.tmp
+}
+
 cleanup() {
     diskutil eject "$MNT" >/dev/null 2>&1 || hdiutil detach "$MNT" -force >/dev/null 2>&1 || true
     rm -rf "$IMG" "$MNT"
+    remove_partial_tars
 }
 trap cleanup EXIT
+remove_partial_tars
+
+# Measured with 26C91 and Rosetta: 36.2 GB image + 31.4 GB archives, both exist at the same time.
+# Without this check tar stops with "Write error" after a long build.
+check_space() { # dir, GB
+    local free
+    free="$(df -k "$1" | awk 'NR==2 {printf "%d", $4 * 1024 / 1000000000}')"
+    [ "$free" -ge "$2" ] && return 0
+    echo "Error: not enough disk space in $1: $free GB free, about $2 GB needed to build the macOS archives." >&2
+    echo "Free up space or choose another scratch directory in ./start.sh.$ROSETTA_HINT" >&2
+    exit 1
+}
+IMG_GB=38 TAR_GB=33 ROSETTA_HINT=" Skipping Rosetta 2 saves about 34 GB here."
+if [ "${MACOSONIPAD_STAGE_ROSETTA_CRYPTEX:-1}" = "0" ]; then IMG_GB=21 TAR_GB=16 ROSETTA_HINT=""; fi
+disk_of() { df -k "$1" | awk 'NR==2 {sub(/s[0-9]+(s[0-9]+)?$/, "", $1); print $1}'; } # APFS volumes on one disk share the free space
+if [ "$(disk_of "$(dirname "$IMG")")" = "$(disk_of "$(dirname "$OUT_TAR")")" ]; then
+    check_space "$(dirname "$OUT_TAR")" $((IMG_GB + TAR_GB))
+else
+    check_space "$(dirname "$IMG")" "$IMG_GB"
+    check_space "$(dirname "$OUT_TAR")" "$TAR_GB"
+fi
 
 echo "[1/3] Creating temporary ${STAGE_IMG_SIZE:-64g} APFS sparseimage for full macOS ${MAC_VERSION:-$MAC_BUILD} (${MAC_BUILD}) staging..."
 hdiutil create -size "${STAGE_IMG_SIZE:-64g}" -type SPARSE -fs APFS -volname macOS-iPad-Stage "$IMG" >/dev/null
